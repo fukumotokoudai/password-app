@@ -1,0 +1,403 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<meta name="referrer" content="no-referrer">
+<!-- このページから外部への通信を禁止する設定(同期を足すときに、必要な相手だけ許可します) -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; form-action 'none'; base-uri 'none'">
+<title>パスワード帳</title>
+<style>
+:root { --bg:#eef2f0; --card:#fff; --ink:#17302a; --sub:#566b64; --line:#cbd6d1; --main:#146b52; --on:#fff; --bad:#b3261e; --warn:#fff1cc; --warnink:#5a4300; color-scheme:light dark; }
+@media (prefers-color-scheme: dark) { :root { --bg:#111a17; --card:#1b2723; --ink:#e6efeb; --sub:#a0b3ab; --line:#38483f; --main:#6fd0ae; --on:#0c241b; --bad:#ff9d94; --warn:#463a15; --warnink:#ffe9ab; } }
+* { box-sizing:border-box; }
+[hidden] { display:none !important; }
+body { margin:0; background:var(--bg); color:var(--ink); font:16px/1.7 "Hiragino Sans","Noto Sans JP",sans-serif; }
+main { max-width:680px; margin:0 auto; padding:24px 16px 96px; }
+h1 { font-size:24px; margin:0; }
+h2 { font-size:17px; margin:0; overflow-wrap:anywhere; }
+p { margin:0 0 16px; }
+.sub { color:var(--sub); font-size:14px; }
+label { display:block; font-size:14px; font-weight:600; margin:0 0 16px; }
+input, textarea { display:block; width:100%; margin-top:4px; padding:11px 12px; font:inherit; font-weight:400; color:var(--ink); background:var(--card); border:1px solid var(--line); border-radius:8px; }
+input[type=checkbox] { display:inline-block; width:20px; height:20px; margin:0 8px 0 0; vertical-align:-4px; }
+button { font:inherit; font-size:14px; font-weight:600; min-height:44px; padding:8px 14px; border:1px solid var(--line); border-radius:8px; background:var(--card); color:var(--ink); cursor:pointer; white-space:nowrap; }
+button:hover { border-color:var(--main); }
+button:disabled { opacity:.5; cursor:default; }
+button.main { background:var(--main); color:var(--on); border-color:var(--main); }
+button.big { width:100%; font-size:16px; min-height:52px; margin-bottom:12px; }
+button.danger { color:var(--bad); }
+:focus-visible { outline:3px solid var(--main); outline-offset:2px; }
+.row { display:flex; gap:8px; flex-wrap:wrap; align-items:center; }
+.between { justify-content:space-between; }
+.gate { max-width:420px; margin:6vh auto 0; }
+.gate h1 { margin-bottom:12px; }
+.error { color:var(--bad); font-size:14px; font-weight:600; margin:12px 0; }
+.error:empty { display:none; }
+.notice { background:var(--warn); color:var(--warnink); padding:12px 16px; border-radius:8px; font-size:14px; margin:0 0 16px; }
+.code { font:600 20px/1.9 ui-monospace,Menlo,monospace; background:var(--card); border:1px solid var(--line); border-radius:8px; padding:12px; text-align:center; word-spacing:8px; margin:0 0 16px; }
+.tools { margin:16px 0; }
+.tools input { flex:1 1 220px; width:auto; margin:0; }
+.item { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:14px 16px; margin-bottom:12px; }
+.value { overflow-wrap:anywhere; margin:4px 0 12px; }
+.pw { font-family:ui-monospace,Menlo,monospace; }
+.note { white-space:pre-wrap; overflow-wrap:anywhere; margin:12px 0 0; font-size:14px; color:var(--sub); }
+dialog { width:min(480px,calc(100vw - 24px)); border:1px solid var(--line); border-radius:12px; background:var(--card); color:var(--ink); padding:20px; }
+dialog::backdrop { background:rgba(0,0,0,.5); }
+#toast { position:fixed; left:50%; bottom:24px; transform:translateX(-50%); background:var(--ink); color:var(--bg); padding:10px 18px; border-radius:8px; font-size:14px; width:max-content; max-width:calc(100vw - 32px); }
+</style>
+</head>
+<body>
+<main>
+  <!-- 初めて使うとき -->
+  <section id="sStart" class="gate" hidden>
+    <h1>パスワード帳</h1>
+    <p>指紋で開く、自分専用のパスワード帳です。</p>
+    <p class="notice">今は試用版です。本物のパスワードは入れず、架空のデータで試してください。</p>
+    <button class="main big" id="startNew">新しく始める</button>
+    <button class="big" id="startFile">バックアップから始める</button>
+  </section>
+
+  <!-- 指紋の登録 -->
+  <section id="sFinger" class="gate" hidden>
+    <h1>指紋を登録する</h1>
+    <p>この端末で、指紋で開けるようにします。指紋の確認は2回出ることがあります。保存先を聞かれたら、Googleパスワードマネージャーを選んでください。</p>
+    <button class="main big" id="fingerAdd">指紋を登録</button>
+    <button class="big" id="fingerSkip" hidden>今はしない</button>
+  </section>
+
+  <!-- 復元キーの控え -->
+  <section id="sPaper" class="gate" hidden>
+    <h1>復元キーを紙に書く</h1>
+    <p>指紋で開けなくなったときや、別の端末で使うときに必要です。表示されるのは今だけです。なくすと中身を取り出せなくなることがあります。</p>
+    <p class="code" id="paperKey"></p>
+    <form id="paperForm">
+      <label>書けたら、最後の4文字を紙から写してください<input id="paperCheck" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="4" required></label>
+      <button class="main big">控えました</button>
+    </form>
+  </section>
+
+  <!-- ロック中 -->
+  <section id="sLock" class="gate" hidden>
+    <h1 id="lockTitle">パスワード帳</h1>
+    <p id="lockText"></p>
+    <button class="main big" id="openFinger">指紋で開く</button>
+    <button class="big" id="openPaper">復元キーで開く</button>
+    <form id="paperOpenForm" hidden>
+      <label>復元キー<input id="paperInput" class="pw" autocomplete="off" autocapitalize="characters" spellcheck="false" required></label>
+      <button class="main big">開く</button>
+    </form>
+    <button id="lockFile">バックアップを読み込む</button>
+    <button id="lockCancel" hidden>読み込みをやめる</button>
+  </section>
+  <p class="error gate" id="error" role="alert" style="margin-top:12px"></p>
+
+  <!-- 一覧 -->
+  <section id="sApp" hidden>
+    <div class="row between"><h1>パスワード帳</h1><button id="lockButton">ロックする</button></div>
+    <div class="row tools">
+      <input id="search" type="search" placeholder="サービス名やIDで検索" aria-label="検索" autocomplete="off">
+      <button class="main" id="addButton">追加</button>
+    </div>
+    <div class="notice row between" id="backupNotice" hidden><span>バックアップしていない変更があります。</span><button id="backupNow">バックアップを保存</button></div>
+    <div id="list"></div>
+    <div class="row" style="margin-top:24px"><button id="backupButton">バックアップを保存</button><button id="fingerMore">この端末の指紋を登録</button></div>
+  </section>
+</main>
+
+<dialog id="editor" aria-labelledby="editorTitle">
+  <form id="editForm">
+    <h2 id="editorTitle" style="margin-bottom:12px"></h2>
+    <label>サービス名<input id="fName" required autocomplete="off"></label>
+    <label>ID・メールアドレス<input id="fUser" autocomplete="off" autocapitalize="none" spellcheck="false"></label>
+    <label style="margin-bottom:8px">パスワード<input id="fPass" class="pw" autocomplete="off" autocapitalize="none" spellcheck="false"></label>
+    <button type="button" id="generate" style="margin-bottom:16px">強いパスワードを作る</button>
+    <label>メモ<textarea id="fNote" rows="3" autocomplete="off"></textarea></label>
+    <p class="error" id="editError" role="alert"></p>
+    <div class="row"><button class="main" id="saveButton">保存</button><button type="button" id="cancelEdit">キャンセル</button></div>
+  </form>
+</dialog>
+<input type="file" id="file" accept=".json,application/json" hidden>
+<div id="toast" role="status" hidden></div>
+
+<script>
+"use strict";
+// ===== 設定(ここの数字は変えられます) =====
+const AUTO_LOCK_MINUTES = 5;     // 操作がないと自動でロックするまでの分数
+const CLEAR_COPY_SECONDS = 30;   // コピーした内容を消すまでの秒数
+
+const STORE = "password-app-vault", DIRTY = "password-app-needs-backup";
+const $ = id => document.getElementById(id);
+const enc = new TextEncoder(), dec = new TextDecoder();
+
+let key = null;        // 中身を開け閉めする鍵。開いている間だけ持つ
+let rawKey = null;     // 指紋を登録する間だけ持つ、鍵の元データ
+let vault = null;      // 暗号化された保存データ(中身は読めない)
+let entries = [];      // 開いている間だけ持つ、読める中身
+let pending = null;    // 読み込み中のバックアップ
+let draft = null;      // 登録途中の指紋の情報
+let paper = "";        // 画面に出している復元キー
+let editingId = null, lastActive = 0, clearAt = 0, toastTimer;
+
+// ===== 小さな道具 =====
+const b64 = buf => { let s = ""; for (const b of new Uint8Array(buf)) s += String.fromCharCode(b); return btoa(s); };
+const raw = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
+const random = n => crypto.getRandomValues(new Uint8Array(n));
+const importKey = bytes => crypto.subtle.importKey("raw", bytes, "AES-GCM", false, ["encrypt", "decrypt"]);
+async function seal(k, bytes) { const iv = random(12); return { iv: b64(iv), data: b64(await crypto.subtle.encrypt({ name:"AES-GCM", iv }, k, bytes)) }; }
+async function unseal(k, box) { return new Uint8Array(await crypto.subtle.decrypt({ name:"AES-GCM", iv: raw(box.iv) }, k, raw(box.data))); }
+// 元になる秘密の値から、用途ごとに別々の鍵を作る
+async function derive(secret, salt, purpose) {
+  const base = await crypto.subtle.importKey("raw", secret, "HKDF", false, ["deriveKey"]);
+  return crypto.subtle.deriveKey({ name:"HKDF", hash:"SHA-256", salt, info: enc.encode("password-app/" + purpose) }, base, { name:"AES-GCM", length:256 }, false, ["encrypt", "decrypt"]);
+}
+class Stop extends Error {}
+function explain(e) {
+  if (e instanceof Stop) return e.message;
+  if (e && e.name === "NotAllowedError") return "指紋の確認が中断されたか、時間切れです。もう一度お試しください。";
+  if (e && e.name === "OperationError") return "開けませんでした。鍵が合っていません。";
+  return "うまくいきませんでした。(" + (e && e.name || "不明") + ")";
+}
+
+// ===== 復元キー(まぎらわしい I L O U は使わない) =====
+const LETTERS = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
+const makePaper = () => Array.from(random(32), b => LETTERS[b % 32]).join("");
+const cleanPaper = s => s.normalize("NFKC").toUpperCase().replace(/[\s\-‐-―−ー]/g, "").replace(/O/g, "0").replace(/[IL]/g, "1");
+const paperToKey = (text, salt) => derive(enc.encode(text), salt, "recovery");
+
+// ===== 指紋 =====
+async function askFinger(ids, salt) {
+  const got = await navigator.credentials.get({ publicKey: {
+    challenge: random(32), userVerification: "required", timeout: 120000,
+    allowCredentials: ids.map(id => ({ type:"public-key", id: raw(id) })),
+    extensions: { prf: { eval: { first: salt } } },
+  }});
+  const secret = got.getClientExtensionResults().prf?.results?.first;
+  if (!secret) throw new Stop("この保存先では鍵を取り出せません。Googleパスワードマネージャーを選んでやり直してください。");
+  return { id: b64(got.rawId), key: await derive(secret, salt, "fingerprint") };
+}
+async function addFinger() {
+  if (!draft) {
+    const made = await navigator.credentials.create({ publicKey: {
+      challenge: random(32), rp: { name:"パスワード帳" },
+      user: { id: random(16), name:"password-app", displayName:"パスワード帳" },
+      pubKeyCredParams: [{ type:"public-key", alg:-7 }, { type:"public-key", alg:-257 }],
+      authenticatorSelection: { authenticatorAttachment:"platform", residentKey:"required", userVerification:"required" },
+      timeout: 120000, extensions: { prf: {} },
+    }});
+    draft = b64(made.rawId);
+  }
+  let f;
+  try { f = await askFinger([draft], raw(vault.salt)); }
+  catch (e) { if (e instanceof Stop) draft = null; throw e; }
+  const box = await seal(f.key, rawKey);
+  vault.passkeys = [...vault.passkeys, { id: f.id, ...box }];
+  draft = null;
+}
+
+// ===== 保存 =====
+const store = v => localStorage.setItem(STORE, JSON.stringify(v));
+async function commit(next) {
+  const k = key, body = await seal(k, enc.encode(JSON.stringify(next)));
+  if (!key || key !== k) throw new Stop("ロックされたため、保存しませんでした。");
+  const v = { ...vault, body };
+  store(v); localStorage.setItem(DIRTY, "1");
+  vault = v; entries = next;
+}
+const isBox = b => !!b && typeof b.iv === "string" && typeof b.data === "string";
+const isVault = v => !!v && v.app === "password-app" && v.version === 1 && typeof v.salt === "string" && isBox(v.recovery) && isBox(v.body) &&
+  Array.isArray(v.passkeys) && v.passkeys.every(p => isBox(p) && typeof p.id === "string");
+function load() { const s = localStorage.getItem(STORE); if (!s) return null; const v = JSON.parse(s); if (!isVault(v)) throw new Stop("保存データが壊れています。バックアップから戻してください。"); return v; }
+
+// ===== 画面の切り替え =====
+const SCREENS = ["sStart", "sFinger", "sPaper", "sLock", "sApp"];
+function screen(id) { SCREENS.forEach(s => $(s).hidden = s !== id); $("error").textContent = ""; lastActive = Date.now(); }
+let busy = false;
+async function act(work) {
+  if (busy) return;
+  busy = true; $("error").textContent = "";
+  document.querySelectorAll(".gate button").forEach(b => b.disabled = true);
+  try { await work(); } catch (e) { $("error").textContent = explain(e); }
+  finally { busy = false; document.querySelectorAll(".gate button").forEach(b => b.disabled = false); }
+}
+function showLock(message = "") {
+  let has = true;
+  if (!pending) { try { has = !!(vault = load()); } catch (e) { message = explain(e); } }
+  if (!has) return screen("sStart");
+  screen("sLock");
+  $("lockTitle").textContent = pending ? "バックアップを読み込む" : "パスワード帳";
+  $("lockText").textContent = pending
+    ? "バックアップを開いてください。" + (localStorage.getItem(STORE) ? "開けたら、この端末の今の内容はバックアップの内容に置き換わります。" : "同じGoogleアカウントの端末なら、指紋で開けることがあります。")
+    : "ロックされています。";
+  $("openFinger").hidden = !(pending || vault)?.passkeys.length;
+  $("openPaper").hidden = !(pending || vault);
+  $("paperOpenForm").hidden = true; $("paperInput").value = "";
+  $("lockFile").hidden = !!pending; $("lockCancel").hidden = !pending;
+  $("error").textContent = message;
+}
+function lock(message) {
+  key = rawKey = draft = editingId = null; entries = []; paper = "";
+  if ($("editor").open) $("editor").close();
+  $("editForm").reset(); $("search").value = ""; $("list").replaceChildren();
+  $("paperKey").textContent = ""; $("paperCheck").value = "";
+  showLock(message);
+}
+function showApp() { rawKey = null; screen("sApp"); render(); }
+
+// ===== 新しく始める =====
+$("startNew").onclick = () => act(async () => {
+  rawKey = random(32); paper = makePaper();
+  const salt = random(32);
+  key = await importKey(rawKey);
+  vault = { app:"password-app", version:1, salt: b64(salt), passkeys: [],
+    recovery: await seal(await paperToKey(paper, salt), rawKey), body: await seal(key, enc.encode("[]")) };
+  $("fingerSkip").hidden = true;
+  screen("sFinger");
+});
+$("fingerAdd").onclick = () => act(async () => {
+  await addFinger();
+  if (paper) {   // 初めてのとき:復元キーを控えるまでは保存しない
+    rawKey = null;
+    $("paperKey").textContent = paper.match(/.{4}/g).join(" ");
+    screen("sPaper"); $("paperCheck").focus();
+  } else { store(vault); localStorage.setItem(DIRTY, "1"); showApp(); toast("指紋を登録しました"); }
+});
+$("fingerSkip").onclick = () => { draft = null; showApp(); };
+$("paperForm").onsubmit = e => { e.preventDefault(); act(async () => {
+  if (cleanPaper($("paperCheck").value) !== paper.slice(-4)) throw new Stop("最後の4文字が違います。紙に書いたものを確かめてください。");
+  store(vault); localStorage.removeItem(DIRTY);
+  paper = ""; $("paperKey").textContent = ""; $("paperCheck").value = "";
+  navigator.storage?.persist?.().catch(() => {});
+  showApp();
+}); };
+
+// ===== 開く =====
+async function openWith(v, bytes) {
+  const k = await importKey(bytes), list = JSON.parse(dec.decode(await unseal(k, v.body)));
+  if (pending) { store(v); localStorage.removeItem(DIRTY); pending = null; }
+  key = k; vault = v; entries = list;
+}
+$("openFinger").onclick = () => act(async () => {
+  const v = pending || load();
+  const f = await askFinger(v.passkeys.map(p => p.id), raw(v.salt));
+  const box = v.passkeys.find(p => p.id === f.id);
+  if (!box) throw new Stop("この指紋の鍵は登録されていません。復元キーで開いてください。");
+  await openWith(v, await unseal(f.key, box));
+  showApp();
+});
+$("openPaper").onclick = () => { $("openPaper").hidden = true; $("paperOpenForm").hidden = false; $("error").textContent = ""; $("paperInput").focus(); };
+async function byPaper(text) {
+  const v = pending || load(), code = cleanPaper(text);
+  if (code.length !== 32) throw new Stop("復元キーは32文字です。今は" + code.length + "文字です。");
+  const bytes = await unseal(await paperToKey(code, raw(v.salt)), v.recovery);
+  await openWith(v, bytes);
+  rawKey = bytes; $("paperInput").value = "";
+  $("fingerSkip").hidden = false; screen("sFinger");
+}
+$("paperOpenForm").onsubmit = e => { e.preventDefault(); act(() => byPaper($("paperInput").value)); };
+$("fingerMore").onclick = () => { lock("指紋を登録するには、復元キーで開いてください。"); $("openPaper").click(); $("error").textContent = "指紋を登録するには、復元キーを入れてください。"; };
+
+// ===== 自動ロック(スマホで画面を閉じていた時間も数える) =====
+["pointerdown", "keydown", "wheel", "touchmove"].forEach(n => document.addEventListener(n, () => { checkLock(); lastActive = Date.now(); }, { passive:true, capture:true }));
+function checkLock() { if (key && !$("sApp").hidden && Date.now() - lastActive >= AUTO_LOCK_MINUTES * 60000) lock("しばらく操作がなかったため、ロックしました。"); }
+function tick() {
+  checkLock();
+  if (clearAt && Date.now() >= clearAt && document.hasFocus()) { clearAt = 0; navigator.clipboard.writeText("").catch(() => {}); }
+}
+setInterval(tick, 1000);
+document.addEventListener("visibilitychange", () => { if (!document.hidden) tick(); });
+$("lockButton").onclick = () => lock();
+addEventListener("storage", e => { if (e.key === STORE && key) lock("別のタブで内容が変わったため、ロックしました。"); });
+
+// ===== 一覧 =====
+function el(tag, text, cls) { const n = document.createElement(tag); if (text) n.textContent = text; if (cls) n.className = cls; return n; }
+function button(text, action, cls) { const b = el("button", text, cls); b.type = "button"; b.onclick = action; return b; }
+function render() {
+  $("backupNotice").hidden = !localStorage.getItem(DIRTY); $("backupButton").hidden = !$("backupNotice").hidden;
+  const q = $("search").value.normalize("NFKC").trim().toLowerCase();
+  const shown = entries.filter(x => (x.name + "\n" + x.user + "\n" + x.note).normalize("NFKC").toLowerCase().includes(q)).sort((a, b) => a.name.localeCompare(b.name, "ja"));
+  $("list").replaceChildren(...shown.map(card));
+  if (!shown.length) $("list").append(el("p", entries.length ? "一致するものがありません。" : "まだ何もありません。「追加」から1件目を登録してください。", "sub"));
+}
+function card(x) {
+  const box = el("article", "", "item"), head = el("div", "", "row between"), row = el("div", "", "row");
+  head.append(el("h2", x.name), button("編集", () => openEditor(x)));
+  box.append(head);
+  if (x.user) { box.append(el("div", x.user, "value")); row.append(button("IDをコピー", () => copy(x.user, "ID"))); }
+  if (x.pass) {
+    const v = el("div", x.pass, "value pw"); v.hidden = true;
+    const show = button("表示", () => { v.hidden = !v.hidden; show.textContent = v.hidden ? "表示" : "隠す"; });
+    box.append(v); row.append(button("パスワードをコピー", () => copy(x.pass, "パスワード"), "main"), show);
+  }
+  box.append(row);
+  if (x.note) box.append(el("p", x.note, "note"));
+  return box;
+}
+$("search").oninput = render;
+async function copy(text, label) {
+  try { await navigator.clipboard.writeText(text); } catch { return toast("コピーできませんでした。「表示」から手で選んでください"); }
+  clearAt = Date.now() + CLEAR_COPY_SECONDS * 1000; toast(label + "をコピーしました");
+}
+function toast(text) { $("toast").textContent = text; $("toast").hidden = false; clearTimeout(toastTimer); toastTimer = setTimeout(() => $("toast").hidden = true, 3000); }
+
+// ===== 追加・編集・削除 =====
+const removeButton = button("削除", async () => {
+  const x = entries.find(e => e.id === editingId);
+  if (!x || !confirm("「" + x.name + "」を削除します。元に戻せません。よろしいですか?")) return;
+  try { await commit(entries.filter(e => e.id !== x.id)); $("editor").close(); render(); toast("削除しました"); }
+  catch { $("editError").textContent = "削除できませんでした。"; }
+}, "danger");
+$("cancelEdit").after(removeButton);
+function openEditor(x) {
+  editingId = x ? x.id : null; removeButton.hidden = !x;
+  $("editorTitle").textContent = x ? "編集" : "追加";
+  $("fName").value = x ? x.name : ""; $("fUser").value = x ? x.user : ""; $("fPass").value = x ? x.pass : ""; $("fNote").value = x ? x.note : "";
+  $("editError").textContent = ""; $("editor").showModal(); $("fName").focus();
+}
+$("addButton").onclick = () => openEditor(null);
+$("cancelEdit").onclick = () => $("editor").close();
+$("editor").addEventListener("close", () => $("editForm").reset());
+$("editForm").onsubmit = async e => {
+  e.preventDefault();
+  const name = $("fName").value.trim();
+  if (!name) return void ($("editError").textContent = "サービス名を入力してください。");
+  const item = { id: editingId || crypto.randomUUID(), name, user: $("fUser").value.trim(), pass: $("fPass").value, note: $("fNote").value.trim() };
+  $("saveButton").disabled = true;
+  try { await commit(editingId ? entries.map(x => x.id === editingId ? item : x) : [...entries, item]); $("editor").close(); render(); toast("保存しました"); }
+  catch { $("editError").textContent = "保存できませんでした。もう一度お試しください。"; }
+  finally { $("saveButton").disabled = false; }
+};
+$("generate").onclick = () => {
+  const sets = ["ABCDEFGHJKLMNPQRSTUVWXYZ", "abcdefghijkmnopqrstuvwxyz", "23456789", "!#%+-=?@_"], all = sets.join("");
+  const pick = s => { const max = 256 - 256 % s.length; let n; do n = random(1)[0]; while (n >= max); return s[n % s.length]; };
+  let p; do p = Array.from({ length:20 }, () => pick(all)).join(""); while (!sets.every(s => [...p].some(c => s.includes(c))));
+  $("fPass").value = p;
+};
+
+// ===== バックアップ(暗号化されたまま書き出す) =====
+function backup() {
+  const d = new Date(), day = [d.getFullYear(), d.getMonth() + 1, d.getDate()].map(n => String(n).padStart(2, "0")).join("-");
+  const url = URL.createObjectURL(new Blob([JSON.stringify(vault)], { type:"application/json" })), a = el("a");
+  a.href = url; a.download = "password-app-backup-" + day + ".json"; a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 10000);
+  localStorage.removeItem(DIRTY); render(); toast("バックアップを書き出しました");
+}
+$("backupButton").onclick = $("backupNow").onclick = backup;
+$("startFile").onclick = $("lockFile").onclick = () => $("file").click();
+$("lockCancel").onclick = () => { pending = null; showLock(); };
+$("file").onchange = async () => {
+  const f = $("file").files[0]; $("file").value = "";
+  if (!f) return;
+  try { const v = JSON.parse(await f.text()); if (!isVault(v)) throw 0; pending = v; showLock(); }
+  catch { $("error").textContent = "このアプリのバックアップファイルではないようです。"; }
+};
+
+// ===== 起動 =====
+if (window.top !== window.self || !window.isSecureContext || !window.PublicKeyCredential) {
+  screen("sStart"); $("startNew").disabled = $("startFile").disabled = true;
+  $("error").textContent = "この開き方では使えません。GitHubに置いて、https:// で始まるアドレスをChromeで開いてください。";
+} else showLock();
+</script>
+</body>
+</html>
